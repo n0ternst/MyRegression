@@ -3,6 +3,9 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <algorithm>
+#include <random>
+#include <numeric>
 
 // --- CSVReader ---
 
@@ -124,4 +127,40 @@ Vector StandardScaler::transformOne(const Vector& x) const {
         result[j] = (x[j] - mean_[j]) / std_[j];
     }
     return result;
+}
+
+SplitDataset trainTestSplit(const Dataset& data,
+                            double test_ratio,
+                            unsigned int seed) {
+    if (data.X.empty() || data.X.size() != data.y.size()) {
+        throw std::invalid_argument("Dataset is empty or X/y sizes do not match");
+    }
+    if (test_ratio <= 0.0 || test_ratio >= 1.0) {
+        throw std::invalid_argument("test_ratio must be in (0, 1)");
+    }
+
+    size_t n = data.X.size();
+    size_t n_test = static_cast<size_t>(n * test_ratio);
+    if (n_test == 0 || n_test >= n) {
+        throw std::invalid_argument("Dataset is too small for the requested split");
+    }
+
+    std::vector<size_t> indices(n);
+    std::iota(indices.begin(), indices.end(), 0);
+
+    std::mt19937 rng(seed);
+    std::shuffle(indices.begin(), indices.end(), rng);
+
+    SplitDataset split;
+    for (size_t i = 0; i < n; ++i) {
+        size_t idx = indices[i];
+        if (i < n_test) {
+            split.X_test.push_back(data.X[idx]);
+            split.y_test.push_back(data.y[idx]);
+        } else {
+            split.X_train.push_back(data.X[idx]);
+            split.y_train.push_back(data.y[idx]);
+        }
+    }
+    return split;
 }

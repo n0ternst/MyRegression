@@ -2,9 +2,9 @@
 #include <iomanip>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
-#include <stdexcept>
 
 #include "DataUtils.h"
 #include "Metrics.h"
@@ -14,7 +14,7 @@
 
 void printUsage(const std::string& prog_name) {
     std::cout << "Usage:\n  " << prog_name
-              << " <csv_path> [model] [optimizer] [regularizer] [lr] [epochs] [lambda]\n\n"
+              << " <csv_path> [model] [optimizer] [regularizer] [lr] [epochs] [lambda] [test_ratio]\n\n"
               << "Arguments:\n"
               << "  csv_path    : path to CSV file (last column = target y)\n"
               << "  model       : linear | logistic   (default: linear)\n"
@@ -22,13 +22,14 @@ void printUsage(const std::string& prog_name) {
               << "  regularizer : none | l1 | l2      (default: none)\n"
               << "  lr          : learning rate       (default: 0.05)\n"
               << "  epochs      : number of epochs    (default: 500)\n"
-              << "  lambda      : reg strength        (default: 0.001)\n";
+              << "  lambda      : reg strength        (default: 0.001)\n"
+              << "  test_ratio  : test split ratio    (default: 0.2)\n";
 }
 
 std::shared_ptr<Regularizer> createRegularizer(const std::string& type, double lambda) {
     if (type == "none") return nullptr;
-    if (type == "l1")   return std::make_shared<L1Regularizer>(lambda);
-    if (type == "l2")   return std::make_shared<L2Regularizer>(lambda);
+    if (type == "l1") return std::make_shared<L1Regularizer>(lambda);
+    if (type == "l2") return std::make_shared<L2Regularizer>(lambda);
     throw std::invalid_argument("Unknown regularizer: " + type);
 }
 
@@ -47,7 +48,6 @@ int main(int argc, char* argv[]) {
     }
 
     try {
-        // Параметры по умолчанию
         std::string csv_path = "housing_demo.csv";
         std::string model_type = "linear";
         std::string opt_type = "adam";
@@ -55,6 +55,7 @@ int main(int argc, char* argv[]) {
         double lr = 0.05;
         int epochs = 500;
         double lambda = 0.001;
+        double test_ratio = 0.2;
 
         if (argc == 1) {
             std::cout << "No arguments provided. Running demo mode...\n";
@@ -62,22 +63,27 @@ int main(int argc, char* argv[]) {
         } else {
             csv_path = argv[1];
             if (argc > 2) model_type = argv[2];
-            if (argc > 3) opt_type   = argv[3];
-            if (argc > 4) reg_type   = argv[4];
-            if (argc > 5) lr         = std::stod(argv[5]);
-            if (argc > 6) epochs     = std::stoi(argv[6]);
-            if (argc > 7) lambda     = std::stod(argv[7]);
+            if (argc > 3) opt_type = argv[3];
+            if (argc > 4) reg_type = argv[4];
+            if (argc > 5) lr = std::stod(argv[5]);
+            if (argc > 6) epochs = std::stoi(argv[6]);
+            if (argc > 7) lambda = std::stod(argv[7]);
+            if (argc > 8) test_ratio = std::stod(argv[8]);
         }
 
         Dataset data = CSVReader::load(csv_path, true);
+        SplitDataset split = trainTestSplit(data, test_ratio, 42);
+
         StandardScaler scaler;
-        Matrix X_scaled = scaler.fitTransform(data.X);
+        Matrix X_train_scaled = scaler.fitTransform(split.X_train);
+        Matrix X_test_scaled = scaler.transform(split.X_test);
 
         auto optimizer = OptimizerFactory::create(opt_type, lr);
         auto regularizer = createRegularizer(reg_type, lambda);
 
         std::cout << "Dataset: " << csv_path
-                  << " (" << data.X.size() << " rows, " << data.X[0].size() << " features)\n"
+                  << " (" << data.X.size() << " rows, " << data.X[0].size() << " features | "
+                  << "train=" << split.X_train.size() << ", test=" << split.X_test.size() << ")\n"
                   << "Config : model=" << model_type
                   << ", opt=" << opt_type
                   << ", reg=" << reg_type
@@ -86,18 +92,18 @@ int main(int argc, char* argv[]) {
 
         if (model_type == "linear") {
             LinearRegression model(optimizer, regularizer);
-            model.fit(X_scaled, data.y, epochs);
-            Vector preds = model.predict(X_scaled);
+            model.fit(X_train_scaled, split.y_train, epochs);
+            Vector preds = model.predict(X_test_scaled);
 
-            std::cout << "Result : MSE = " << Metrics::mse(data.y, preds)
-                      << " | R2 = " << Metrics::r2(data.y, preds) << "\n";
+            std::cout << "Test   : MSE = " << Metrics::mse(split.y_test, preds)
+                      << " | R2 = " << Metrics::r2(split.y_test, preds) << "\n";
         } else if (model_type == "logistic") {
             LogisticRegression model(optimizer, regularizer);
-            model.fit(X_scaled, data.y, epochs);
-            Vector probs = model.predict(X_scaled);
+            model.fit(X_train_scaled, split.y_train, epochs);
+            Vector probs = model.predict(X_test_scaled);
 
-            std::cout << "Result : Accuracy = " << Metrics::accuracy(data.y, probs)
-                      << " | Log-Loss = " << Metrics::logLoss(data.y, probs) << "\n";
+            std::cout << "Test   : Accuracy = " << Metrics::accuracy(split.y_test, probs)
+                      << " | Log-Loss = " << Metrics::logLoss(split.y_test, probs) << "\n";
         } else {
             throw std::invalid_argument("Unknown model type: " + model_type);
         }

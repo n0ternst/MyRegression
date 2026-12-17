@@ -26,3 +26,14 @@ public:
     Matrix fitTransform(const Matrix& X);
     Vector transformOne(const Vector& x) const;
 };
+
+struct SplitDataset {
+    Matrix X_train;
+    Vector y_train;
+    Matrix X_test;
+    Vector y_test;
+};
+
+SplitDataset trainTestSplit(const Dataset& data,
+                            double test_ratio = 0.2,
+                            unsigned int seed = 42);
